@@ -7,6 +7,55 @@
 #                   Sem ele, o robô pede para você apertar ENTER.
 #   campos_login -> (opcional) seletores dos campos, para preencher usuário/senha do arquivo .env.
 #                   Descubra com: python robo.py gravar <seguradora>
+#
+# ---------------------------------------------------------------------------------------------
+# PANORAMA (parcelas, renovações, sinistros)
+# Para cada seguradora, preencha o bloco "panorama". Categoria vazia = ignorada.
+# Use "python robo.py mapear <seguradora>" para descobrir os seletores e nomes de colunas.
+#
+# Exemplo (ilustrativo, NÃO são os seletores reais de nenhum portal):
+#
+#   panorama:
+#     parcelas:
+#       passos:                                   # caminho até a tela, na ordem
+#         - clicar: "text=Financeiro"
+#         - clicar: "text=Parcelas em aberto"
+#         - preencher: {campo: "#dataInicial", valor: "{hoje-90}"}   # {hoje}, {hoje+30}, {hoje-90}
+#         - preencher: {campo: "#dataFinal",   valor: "{hoje+30}"}
+#         - clicar: "text=Pesquisar"
+#         - esperar: 3                            # segundos, ou um seletor
+#       tabela: "#gridParcelas"                   # tabela da tela...
+#       proxima_pagina: "text=Próxima"            # (opcional) botão de paginação
+#       quadro: "frameConteudo"                   # (opcional) se a tabela estiver num iframe
+#       colunas:                                  # campo padrão: nome da coluna no portal
+#         cliente: Segurado
+#         apolice: Apólice
+#         parcela: Parcela
+#         vencimento: Vencimento
+#         valor: Valor
+#         situacao: Situação
+#       excluir_situacao: [Paga, Cancelada]       # (opcional) linhas a ignorar
+#
+#     renovacoes:
+#       passos:
+#         - clicar: "text=Renovações"
+#         - baixar: "text=Exportar Excel"         # ...OU lê o Excel/CSV exportado
+#       colunas: {cliente: Segurado, apolice: Apólice, ramo: Produto, fim_vigencia: Fim de Vigência, premio: Prêmio}
+#       dias: 30                                  # janela de renovação (padrão 30)
+#
+#     sinistros:
+#       passos:
+#         - clicar: "text=Sinistros"
+#       tabela: "table >> nth=0"
+#       colunas: {cliente: Segurado, apolice: Apólice, sinistro: Nº Sinistro, data_aviso: Data Aviso, situacao: Status}
+#       excluir_situacao: [Encerrado, Indenizado, Negado]
+#
+# Campos padrão:
+#   parcelas:   cliente, apolice, parcela, vencimento, valor, situacao
+#   renovacoes: cliente, apolice, ramo, fim_vigencia, premio, situacao
+#   sinistros:  cliente, apolice, sinistro, data_aviso, valor, situacao
+# (só precisa mapear os que o portal tiver; datas são obrigatórias para classificar)
+# ---------------------------------------------------------------------------------------------
 
 seguradoras:
   porto:
@@ -17,6 +66,10 @@ seguradoras:
       usuario:
       senha:
       botao:
+    panorama:
+      parcelas:
+      renovacoes:
+      sinistros:
 
   bradesco:
     nome: Bradesco Seguros
@@ -26,6 +79,10 @@ seguradoras:
       usuario:
       senha:
       botao:
+    panorama:
+      parcelas:
+      renovacoes:
+      sinistros:
 
   allianz:
     nome: Allianz
@@ -35,6 +92,10 @@ seguradoras:
       usuario:
       senha:
       botao:
+    panorama:
+      parcelas:
+      renovacoes:
+      sinistros:
 
   mapfre:
     nome: Mapfre
@@ -44,6 +105,10 @@ seguradoras:
       usuario:
       senha:
       botao:
+    panorama:
+      parcelas:
+      renovacoes:
+      sinistros:
 
   tokio:
     nome: Tokio Marine
@@ -53,3 +118,7 @@ seguradoras:
       usuario:
       senha:
       botao:
+    panorama:
+      parcelas:
+      renovacoes:
+      sinistros:

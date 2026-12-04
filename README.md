@@ -20,6 +20,29 @@ python -m playwright install chromium
 
 4. (Opcional) Copie `.env.exemplo` para `.env` e preencha usuários e senhas.
 
+## Panorama: visão geral de todas as seguradoras
+```
+python robo.py panorama
+```
+O robô entra em cada seguradora configurada, uma por vez, e coleta:
+- **Parcelas** pendentes e vencidas, com destaque para as vencidas e as que vencem em 7 dias
+- **Renovações** que vencem nos próximos 30 dias, mais as que já venceram sem renovar
+- **Sinistros** em aberto
+
+No fim ele gera `saidas/panorama/<data>/panorama.xlsx`, com uma aba de resumo e uma aba por assunto,
+e `panorama.html`, uma página de resumo que abre sozinha no navegador.
+Se uma seguradora falhar (login, site fora do ar ou tela mudou), o robô anota o erro e segue para a próxima.
+
+Também dá para rodar só algumas: `python robo.py panorama porto allianz`
+
+### Configurar o panorama de uma seguradora
+1. `python robo.py mapear porto`
+2. No navegador, vá até a tela de parcelas em aberto, aplique os filtros e pesquise. Depois aperte ENTER no Prompt.
+   O robô anota as tabelas e as colunas que encontrou em `saidas/mapas/` e salva um print da tela.
+3. Repita o passo 2 para as renovações e os sinistros. Para terminar, digite `S`.
+4. Preencha o bloco `panorama:` da seguradora em `seguradoras.yaml`. O exemplo comentado no topo do arquivo mostra como.
+   Se preferir, mande o arquivo `.txt` do mapa e os prints para o Claude preencher.
+
 ## Uso
 ```
 python robo.py listar
@@ -34,6 +57,8 @@ python robo.py gravar porto
 | `entrar <seg>` | Abre o portal para você logar e salva a sessão |
 | `tarefa <seg> <tarefa>` | Executa uma tarefa (resultados em `saidas/`) |
 | `gravar <seg>` | Abre o gravador: você clica no portal e ele gera o código da tarefa |
+| `panorama [seg...]` | Visão geral de parcelas, renovações e sinistros |
+| `mapear <seg>` | Anota as tabelas da tela, para configurar o panorama |
 
 ## Primeiro ajuste (5 minutos por seguradora)
 1. **Confira a `url_login`** em `seguradoras.yaml`. Use o endereço que você usa para entrar no portal do corretor.

@@ -6,6 +6,8 @@ Uso:
     python robo.py entrar  <seguradora>        -> abre o portal para você fazer login (sessão fica salva)
     python robo.py tarefa  <seguradora> <tarefa> -> executa uma tarefa já logado
     python robo.py gravar  <seguradora>        -> abre o gravador do Playwright para criar novas tarefas
+    python robo.py panorama [seguradoras...]   -> visão geral: parcelas, renovações e sinistros de todas
+    python robo.py mapear  <seguradora>        -> anota as tabelas/colunas da tela (para configurar o panorama)
 
 Cada seguradora usa um perfil de navegador próprio na pasta "perfis/".
 Ali ficam os cookies da sessão: depois do primeiro login (com token/SMS),
@@ -32,7 +34,8 @@ load_dotenv(BASE / ".env")
 
 
 def carregar_config():
-    with open(BASE / "seguradoras.yaml", encoding="utf-8") as f:
+    arquivo = os.getenv("ROBO_CONFIG") or (BASE / "seguradoras.yaml")
+    with open(arquivo, encoding="utf-8") as f:
         return yaml.safe_load(f)["seguradoras"]
 
 
@@ -163,6 +166,69 @@ def cmd_gravar(chave, cfg):
         nav.close()
 
 
+def cmd_panorama(config, escolhidas):
+    import panorama
+    import relatorio
+
+    chaves = escolhidas or [c for c, cfg in config.items() if any((cfg.get("panorama") or {}).values())]
+    if not chaves:
+        raise SystemExit("Nenhuma seguradora tem o panorama configurado em seguradoras.yaml.")
+    for c in chaves:
+        if c not in config:
+            raise SystemExit(f"Seguradora desconhecida: {c}")
+
+    pasta = SAIDAS / "panorama" / f"{datetime.now():%Y-%m-%d_%H%M}"
+    pasta.mkdir(parents=True, exist_ok=True)
+    resultados = {}
+    with sync_playwright() as pw:
+        for chave in chaves:
+            cfg = config[chave]
+            print(f"\n=== {cfg['nome']} ===")
+            sub = pasta / chave
+            sub.mkdir(exist_ok=True)
+            nav = None
+            try:
+                nav = abrir_navegador(pw, chave)
+                page = nav.pages[0] if nav.pages else nav.new_page()
+                garantir_login(page, chave, cfg)
+                resultados[cfg["nome"]] = panorama.coletar(page, cfg, sub)
+            except (Exception, SystemExit) as e:
+                print(f"  Não foi possível concluir: {e}")
+                resultados[cfg["nome"]] = {"erro_geral": str(e).splitlines()[0][:300] if str(e) else "falha no acesso"}
+            finally:
+                if nav:
+                    nav.close()
+
+    xlsx, pagina = relatorio.gerar(resultados, pasta)
+    print(f"\nPanorama pronto:\n  {xlsx}\n  {pagina}")
+    if not os.getenv("ROBO_SEM_ABRIR"):
+        import webbrowser
+        webbrowser.open(pagina.resolve().as_uri())
+
+
+def cmd_mapear(chave, cfg):
+    import panorama
+
+    pasta = SAIDAS / "mapas"
+    pasta.mkdir(parents=True, exist_ok=True)
+    with sync_playwright() as pw:
+        nav = abrir_navegador(pw, chave)
+        page = nav.pages[0] if nav.pages else nav.new_page()
+        garantir_login(page, chave, cfg)
+        n = 1
+        while True:
+            resp = input("\n>>> Navegue até a tela com a lista (parcelas, renovações ou sinistros) e aperte ENTER.\n"
+                         "    Digite S e ENTER para sair: ").strip().lower()
+            if resp == "s":
+                break
+            page = nav.pages[-1]  # usa a aba mais recente (portais costumam abrir abas novas)
+            destino = pasta / f"{chave}_{datetime.now():%Y%m%d_%H%M%S}_{n}.txt"
+            print(panorama.mapear_tela(page, destino))
+            print(f"  Salvo em {destino} (e um print .png ao lado)")
+            n += 1
+        nav.close()
+
+
 def main():
     config = carregar_config()
     a = sys.argv[1:]
@@ -172,6 +238,8 @@ def main():
     comando = a[0]
     if comando == "listar":
         return cmd_listar(config)
+    if comando == "panorama":
+        return cmd_panorama(config, a[1:])
 
     if len(a) < 2 or a[1] not in config:
         raise SystemExit(f"Informe a seguradora: {', '.join(config)}")
@@ -185,6 +253,8 @@ def main():
         cmd_tarefa(chave, cfg, a[2], a[3:])
     elif comando == "gravar":
         cmd_gravar(chave, cfg)
+    elif comando == "mapear":
+        cmd_mapear(chave, cfg)
     else:
         raise SystemExit(f"Comando desconhecido: {comando}")
 
