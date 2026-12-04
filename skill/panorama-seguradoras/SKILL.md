@@ -1,6 +1,6 @@
 ---
 name: panorama-seguradoras
-description: Use quando Andre pedir o panorama, a visão geral ou a verificação das seguradoras da R.C.Q. Corretora (parcelas pendentes/vencidas, renovações próximas, sinistros em aberto), ex.: "roda o panorama da Porto", "como estão as parcelas vencidas?", "tem sinistro aberto?". Usa o Claude no Chrome, com o Andre já logado no portal.
+description: Use quando Andre pedir o panorama, a visão geral ou a verificação das seguradoras da R.C.Q. Corretora (parcelas pendentes/vencidas, renovações próximas, sinistros em aberto), ex.: "roda o panorama da Porto", "como estão as parcelas vencidas?", "tem sinistro aberto?". No app do Claude no computador, executa o robô (robo.py), que faz o login sozinho; sem o robô, usa o Claude no Chrome com o Andre logado.
 ---
 
 # Panorama das seguradoras (R.C.Q. Corretora)
@@ -10,8 +10,31 @@ Objetivo: entrar no portal do corretor de cada seguradora pedida e montar uma vi
 2. **Renovações** que vencem nos próximos 30 dias
 3. **Sinistros** em aberto
 
+## Modo 1 (preferencial): robô no computador do Andre
+Use este modo quando você puder rodar comandos no computador do Andre (app do Claude no desktop).
+O robô digita usuário e senha a partir do cofre de senhas do sistema. **Você nunca vê a senha.**
+
+1. **Ache a pasta do robô.** É a que contém `robo.py` e `seguradoras.yaml`, por exemplo `Downloads/agentedeseguros-main`. Se não achar, pergunte ao Andre onde ela está.
+2. **Rode, dentro dessa pasta** (no Mac, use `python3`):
+   `python robo.py panorama porto --nao-abrir`
+   - Para várias seguradoras: `python robo.py panorama porto allianz --nao-abrir`.
+   - Sem nomes, ele roda todas as configuradas.
+   - Pode levar até 15 minutos. Acompanhe a saída e não interrompa.
+3. **Se a saída mostrar `AGUARDANDO LOGIN`,** avise o Andre na hora: *"O robô abriu a Porto no Chrome e está esperando o token/código. Digite na janela do Chrome."* Não tente digitar nada e continue acompanhando. O robô segue sozinho quando o login termina.
+4. **Ao terminar,** a saída mostra `Panorama pronto:` e o caminho do `resumo.md`. Leia esse arquivo e responda no formato do fim desta skill. Informe também o caminho do `panorama.xlsx`.
+5. **Se der erro:** mostre a mensagem. Se existir, abra o print `erro_*.png` na pasta do panorama e descreva o que aparece na tela.
+
+Primeira vez ou erros de instalação:
+- Sem Python, oriente a instalação em python.org, marcando "Add Python to PATH".
+- Na pasta do robô, rode `pip install -r requirements.txt` e depois `python -m playwright install chromium`.
+- Se a saída disser "Sem senha guardada", peça ao Andre para rodar **ele mesmo**, num Prompt de Comando, `python robo.py senha porto`. Esse comando pede a senha de forma oculta. **Não rode esse comando por ele e nunca peça a senha na conversa.**
+- Não abra nem mostre o arquivo `.env` nem o cofre de senhas.
+
+## Modo 2: Claude no Chrome (quando o robô não estiver disponível)
+Use as ferramentas do Chrome, com o Andre já logado no portal, e siga os caminhos descritos abaixo.
+
 ## Regras
-- Use o **Claude no Chrome** (ferramentas `mcp__claude-in-chrome__*`). Antes, leia a skill do Chrome.
+- No modo 2, use o **Claude no Chrome** (ferramentas `mcp__claude-in-chrome__*`). Antes, leia a skill do Chrome.
 - **Nunca digite usuário, senha ou token.** Se o portal pedir login, pare e peça ao Andre para entrar. Continue quando ele avisar.
 - **Só consulte.** Não salve filtros e não clique em nada que crie, altere, envie ou solicite algo. Exemplos: "Avisar sinistro", "Serviços e Assistências Auto", "Solicitar relatório", botões de pagamento ou cancelamento.
 - **Não registre CPF/CNPJ.** Basta o nome do cliente, a apólice, as datas, os valores e o status.

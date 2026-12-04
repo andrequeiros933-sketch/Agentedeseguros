@@ -8,6 +8,8 @@ Uso:
     python robo.py gravar  <seguradora>        -> abre o gravador do Playwright para criar novas tarefas
     python robo.py panorama [seguradoras...]   -> visão geral: parcelas, renovações e sinistros de todas
     python robo.py mapear  <seguradora>        -> anota as tabelas/colunas da tela (para configurar o panorama)
+    python robo.py senha   <seguradora>        -> guarda usuário e senha no cofre do sistema (login automático)
+    (acrescente --nao-abrir ao panorama para não abrir a página de resumo no final)
 
 Cada seguradora usa um perfil de navegador próprio na pasta "perfis/".
 Ali ficam os cookies da sessão: depois do primeiro login (com token/SMS),
@@ -36,6 +38,7 @@ TAREFAS = BASE / "tarefas"
 load_dotenv(BASE / ".env")
 
 
+NAO_ABRIR = False
 _LINHAS = queue.Queue()
 _leitor = None
 
@@ -111,23 +114,58 @@ def esta_logado(page, cfg, espera_ms=5000):
         page.wait_for_timeout(500)
 
 
+COFRE = "robo-seguradoras"
+
+
+def obter_credenciais(chave):
+    """Usuário e senha: primeiro do cofre de senhas do sistema (Windows/Mac), depois do arquivo .env."""
+    usuario = senha = None
+    try:
+        import keyring
+        usuario = keyring.get_password(COFRE, f"{chave}_usuario")
+        senha = keyring.get_password(COFRE, f"{chave}_senha")
+    except Exception:
+        pass
+    usuario = usuario or os.getenv(f"{chave.upper()}_USUARIO")
+    senha = senha or os.getenv(f"{chave.upper()}_SENHA")
+    return usuario, senha
+
+
 def preencher_credenciais(page, chave, cfg):
-    """Preenche usuário/senha do .env, se você tiver configurado. Opcional."""
-    usuario = os.getenv(f"{chave.upper()}_USUARIO")
-    senha = os.getenv(f"{chave.upper()}_SENHA")
+    """Digita usuário e senha guardados (cofre ou .env), se os campos estiverem configurados."""
+    usuario, senha = obter_credenciais(chave)
     campos = cfg.get("campos_login") or {}
-    if not (usuario and senha and campos.get("usuario") and campos.get("senha")):
+    if not (campos.get("usuario") and campos.get("senha")):
+        return False
+    if not (usuario and senha):
+        print(f"  Sem senha guardada da {cfg['nome']}. Para guardar: python robo.py senha {chave}")
         return False
     try:
-        page.fill(campos["usuario"], usuario, timeout=10000)
-        page.fill(campos["senha"], senha, timeout=10000)
+        page.locator(campos["usuario"]).first.fill(usuario, timeout=15000)
+        if campos.get("avancar"):  # login em duas etapas: usuário -> avançar -> senha
+            page.locator(campos["avancar"]).first.click(timeout=10000)
+        page.locator(campos["senha"]).first.fill(senha, timeout=15000)
         if campos.get("botao"):
-            page.click(campos["botao"])
-        print("  Usuário e senha preenchidos a partir do .env.")
+            page.locator(campos["botao"]).first.click(timeout=10000)
+        print("  Usuário e senha preenchidos automaticamente.")
         return True
     except PWTimeout:
-        print("  Não encontrei os campos de login (o site pode ter mudado). Preencha manualmente.")
+        print("  Não encontrei os campos de login (o site pode ter mudado). Faça o login na janela.")
         return False
+
+
+def cmd_senha(chave, cfg):
+    """Guarda usuário e senha no cofre de senhas do sistema (nada fica em arquivo)."""
+    import getpass
+    import keyring
+    print(f"Guardar o acesso da {cfg['nome']} no cofre de senhas do sistema.")
+    usuario = input("  Usuário (CPF/login): ").strip()
+    senha = getpass.getpass("  Senha (não aparece enquanto digita): ")
+    if not usuario or not senha:
+        raise SystemExit("  Nada foi guardado.")
+    keyring.set_password(COFRE, f"{chave}_usuario", usuario)
+    keyring.set_password(COFRE, f"{chave}_senha", senha)
+    print("  Guardado. O robô vai usar esse acesso para entrar sozinho.")
 
 
 def garantir_login(page, chave, cfg):
@@ -139,7 +177,7 @@ def garantir_login(page, chave, cfg):
         return
 
     preencher_credenciais(page, chave, cfg)
-    print(f"\n>>> Termine o login da {cfg['nome']} na janela do navegador (token, SMS, captcha...).")
+    print(f"\n>>> AGUARDANDO LOGIN: termine o login da {cfg['nome']} na janela do Chrome (token, SMS, captcha...).", flush=True)
 
     limpar_teclado()
     automatico = bool(cfg.get("logado_se") or cfg.get("logado_url"))
@@ -245,9 +283,9 @@ def cmd_panorama(config, escolhidas):
                 if nav:
                     nav.close()
 
-    xlsx, pagina = relatorio.gerar(resultados, pasta)
-    print(f"\nPanorama pronto:\n  {xlsx}\n  {pagina}")
-    if not os.getenv("ROBO_SEM_ABRIR"):
+    xlsx, pagina, resumo = relatorio.gerar(resultados, pasta)
+    print(f"\nPanorama pronto:\n  {xlsx}\n  {pagina}\n  {resumo}")
+    if not (os.getenv("ROBO_SEM_ABRIR") or NAO_ABRIR):
         import webbrowser
         webbrowser.open(pagina.resolve().as_uri())
 
@@ -278,7 +316,9 @@ def cmd_mapear(chave, cfg):
 
 def main():
     config = carregar_config()
-    a = sys.argv[1:]
+    global NAO_ABRIR
+    a = [x for x in sys.argv[1:] if x != "--nao-abrir"]
+    NAO_ABRIR = "--nao-abrir" in sys.argv
     if not a or a[0] in ("-h", "--help", "ajuda"):
         print(__doc__)
         return
@@ -300,6 +340,8 @@ def main():
         cmd_tarefa(chave, cfg, a[2], a[3:])
     elif comando == "gravar":
         cmd_gravar(chave, cfg)
+    elif comando == "senha":
+        cmd_senha(chave, cfg)
     elif comando == "mapear":
         cmd_mapear(chave, cfg)
     else:

@@ -18,7 +18,12 @@ pip install -r requirements.txt
 python -m playwright install chromium
 ```
 
-4. (Opcional) Copie `.env.exemplo` para `.env` e preencha usuários e senhas.
+4. **Guarde o acesso de cada seguradora** no cofre de senhas do Windows. Assim o robô faz o login sozinho:
+   ```
+   python robo.py senha porto
+   ```
+   A senha não aparece enquanto você digita e não fica em nenhum arquivo.
+   O token por SMS ou aplicativo continua sendo digitado por você na janela do Chrome.
 
 ## Panorama: visão geral de todas as seguradoras
 ```

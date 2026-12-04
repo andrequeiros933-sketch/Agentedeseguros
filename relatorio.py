@@ -171,8 +171,38 @@ def gerar_html(resultados, caminho):
     caminho.write_text("".join(partes), encoding="utf-8")
 
 
+def gerar_resumo(resultados, caminho):
+    """Resumo em texto (Markdown), para o Claude ler e responder na conversa."""
+    L = [f"# Panorama das seguradoras ({datetime.now():%d/%m/%Y %H:%M})", ""]
+    for nome, res in resultados.items():
+        s = resumir(nome, res)
+        L.append(f"## {nome}")
+        if "erro" in s:
+            L += [f"- NÃO ACESSADA: {s['erro']}", ""]
+            continue
+        f = s["falhas"]
+        L.append("- Parcelas vencidas: " + ("não verificado" if "parcelas" in f else f"{s['parc_vencidas']} ({_brl(s['valor_vencidas'])})"))
+        L.append("- Vencem em 7 dias: " + ("não verificado" if "parcelas" in f else f"{s['parc_7dias']} ({_brl(s['valor_7dias'])})"))
+        L.append("- Renovações próximas: " + ("não verificado" if "renovacoes" in f else f"{s['renovacoes']} ({s['renov_vencidas']} vencidas sem renovar)"))
+        L.append("- Sinistros em aberto: " + ("não verificado" if "sinistros" in f else str(s["sinistros"])))
+        for cat, msg in s["pendencias"].items():
+            L.append(f"- Problema em {cat}: {msg}")
+        for cat, titulo in CATEGORIAS.items():
+            regs = res.get(cat, {}).get("registros", [])
+            if not regs:
+                continue
+            campos = ["status", "dias"] + CAMPOS[cat]
+            L += ["", f"### {titulo}", "| " + " | ".join(ROTULOS[c] for c in campos) + " |",
+                  "|" + "---|" * len(campos)]
+            for r in regs:
+                L.append("| " + " | ".join((_brl(r.get(c)) if c in ("valor", "premio") else _dt(r.get(c))) for c in campos) + " |")
+        L.append("")
+    caminho.write_text("\n".join(L), encoding="utf-8")
+
+
 def gerar(resultados, pasta):
-    xlsx, pagina = pasta / "panorama.xlsx", pasta / "panorama.html"
+    xlsx, pagina, resumo = pasta / "panorama.xlsx", pasta / "panorama.html", pasta / "resumo.md"
     gerar_excel(resultados, xlsx)
     gerar_html(resultados, pagina)
-    return xlsx, pagina
+    gerar_resumo(resultados, resumo)
+    return xlsx, pagina, resumo
