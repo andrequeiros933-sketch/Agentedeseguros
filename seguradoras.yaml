@@ -1,0 +1,55 @@
+# Portais das seguradoras.
+# CONFIRA as URLs: use exatamente o endereço que você abre para entrar no portal do corretor.
+#
+#   url_login    -> página onde você faz o login
+#   logado_se    -> (opcional) seletor CSS de algo que só aparece DEPOIS de logado
+#                   (ex.: botão "Sair", nome do corretor). Com ele, o robô detecta o login sozinho.
+#                   Sem ele, o robô pede para você apertar ENTER.
+#   campos_login -> (opcional) seletores dos campos, para preencher usuário/senha do arquivo .env.
+#                   Descubra com: python robo.py gravar <seguradora>
+
+seguradoras:
+  porto:
+    nome: Porto Seguro
+    url_login: https://corretor.portoseguro.com.br/
+    logado_se:
+    campos_login:
+      usuario:
+      senha:
+      botao:
+
+  bradesco:
+    nome: Bradesco Seguros
+    url_login: https://wwwn.bradescoseguros.com.br/
+    logado_se:
+    campos_login:
+      usuario:
+      senha:
+      botao:
+
+  allianz:
+    nome: Allianz
+    url_login: https://www.allianznet.com.br/
+    logado_se:
+    campos_login:
+      usuario:
+      senha:
+      botao:
+
+  mapfre:
+    nome: Mapfre
+    url_login: https://negocios.mapfre.com.br/
+    logado_se:
+    campos_login:
+      usuario:
+      senha:
+      botao:
+
+  tokio:
+    nome: Tokio Marine
+    url_login: https://portalcorretor.tokiomarine.com.br/
+    logado_se:
+    campos_login:
+      usuario:
+      senha:
+      botao:

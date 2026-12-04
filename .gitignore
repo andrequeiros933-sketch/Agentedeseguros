@@ -1,0 +1,6 @@
+# Nunca versionar: senhas, sessões logadas e arquivos baixados
+.env
+perfis/
+saidas/
+__pycache__/
+.venv/
