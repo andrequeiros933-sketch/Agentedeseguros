@@ -2,6 +2,7 @@
 # CONFIRA as URLs: use exatamente o endereço que você abre para entrar no portal do corretor.
 #
 #   url_login    -> página onde você faz o login
+#   logado_url   -> (opcional) trecho do endereço que só aparece depois de logado (ex.: /novocol)
 #   logado_se    -> (opcional) seletor CSS de algo que só aparece DEPOIS de logado
 #                   (ex.: botão "Sair", nome do corretor). Com ele, o robô detecta o login sozinho.
 #                   Sem ele, o robô pede para você apertar ENTER.
@@ -50,10 +51,17 @@
 #       colunas: {cliente: Segurado, apolice: Apólice, sinistro: Nº Sinistro, data_aviso: Data Aviso, situacao: Status}
 #       excluir_situacao: [Encerrado, Indenizado, Negado]
 #
+# Telas SEM <table> (tabelas montadas com blocos <div>, como na Porto):
+#       cabecalho: [Nome, Produto, Vencimento, Status]   # nomes exatos das colunas: o robô acha a tabela por eles
+#       proxima_pagina: '[data-testid="arrow-next"]'
+#       vazio_se: "text=Nenhum resultado encontrado"     # mensagem quando a pesquisa não traz nada
+#   Célula com 2 linhas (ex.: Produto + nº da apólice embaixo):
+#       apolice: {coluna: Produto, linha: 2}
+#
 # Campos padrão:
-#   parcelas:   cliente, apolice, parcela, vencimento, valor, situacao
+#   parcelas:   cliente, apolice, ramo, parcela, vencimento, valor, situacao
 #   renovacoes: cliente, apolice, ramo, fim_vigencia, premio, situacao
-#   sinistros:  cliente, apolice, sinistro, data_aviso, valor, situacao
+#   sinistros:  cliente, apolice, sinistro, ramo, data_aviso, etapa, valor, situacao
 # (só precisa mapear os que o portal tiver; datas são obrigatórias para classificar)
 # ---------------------------------------------------------------------------------------------
 
@@ -61,15 +69,67 @@ seguradoras:
   porto:
     nome: Porto Seguro
     url_login: https://corretor.portoseguro.com.br/
+    logado_url: /novocol            # o portal novo do corretor fica em .../novocol/...
     logado_se:
     campos_login:
       usuario:
       senha:
       botao:
+    # Mapeado em 04/12/2026. As tabelas da Porto são blocos <div> (sem <table>):
+    # o robô acha a tabela pelos nomes das colunas ("cabecalho").
     panorama:
-      parcelas:
-      renovacoes:
-      sinistros:
+      parcelas:                     # Cobrança > Gestão de parcelas (Status "Em aberto" já vem marcado)
+        passos:
+          - ir: https://corretor.portoseguro.com.br/novocol/financialmanagement
+          - esperar: 3
+        cabecalho: [Nome, Produto, Tipo doc., Vencimento, Pagamento, Status]
+        # vazio_se: (mensagem de "sem parcelas" ainda não vista; sem ela, tela vazia vira erro, não zero)
+        proxima_pagina: '[data-testid="arrow-next"]'
+        colunas:
+          cliente: Nome                              # 2ª linha da célula é o CPF/CNPJ (não usamos)
+          apolice: {coluna: Produto, linha: 2}       # 2ª linha = nº da apólice
+          ramo: {coluna: Produto, linha: 1}
+          vencimento: {coluna: Vencimento, linha: 1}
+          parcela: {coluna: Vencimento, linha: 2}    # "Parcela X de Y"
+          valor: {coluna: Pagamento, linha: 1}       # se não for valor em R$, fica em branco
+          situacao: Status
+
+      renovacoes:                   # Meus Clientes > Apólices e contratos > Buscar por Período > A Vencer > 30 dias
+        passos:
+          - ir: https://corretor.portoseguro.com.br/novocol/clientmanager
+          - clicar: 'text="Apólices e contratos"'
+          - clicar: 'text="Buscar por Período"'
+          - clicar: 'text="A Vencer"'
+          - clicar: 'text="30 dias"'
+          - esperar: 3
+        cabecalho: [Cliente, Nº da Apólice / Contrato, Dt. Emissão, Fim de vigência, Status]
+        vazio_se: "text=Nenhuma apólice/contrato encontrada"
+        proxima_pagina: '[data-testid="arrow-next"]'   # A CONFIRMAR quando houver resultados
+        colunas:
+          cliente: Cliente
+          apolice: Nº da Apólice / Contrato
+          fim_vigencia: Fim de vigência
+          situacao: Status
+        dias: 30
+
+      sinistros:                    # Sinistro > "Automóvel, Ramos Elementares e Vida Individual" > Ver sinistros
+        passos:                     # (não usar o link direto: tem parâmetros da sessão)
+          - ir: https://corretor.portoseguro.com.br/novocol/claims/menu
+          # clica no "Ver sinistros" de DENTRO do cartão de Automóvel/RE/Vida (não nos outros cartões)
+          - clicar: 'div:has-text("Automóvel, Ramos Elementares e Vida Individual"):has(:text-is("Ver sinistros")) >> nth=-1 >> text="Ver sinistros"'
+          - esperar: 3
+        cabecalho: [Cliente, Sinistro, Produto, Envolvido(s), Aviso, Etapa, Status]
+        vazio_se: "text=Não localizamos sinistros"
+        proxima_pagina: '[data-testid="arrow-next"]'   # A CONFIRMAR quando houver resultados
+        colunas:
+          cliente: Cliente
+          sinistro: Sinistro
+          ramo: Produto
+          data_aviso: Aviso
+          etapa: Etapa
+          situacao: Status
+        # A CONFIRMAR com os status reais da Porto: situações que significam sinistro encerrado
+        excluir_situacao: [Encerrado, Finalizado, Cancelado, Negado, Recusado, Indenizado, Arquivado]
 
   bradesco:
     nome: Bradesco Seguros

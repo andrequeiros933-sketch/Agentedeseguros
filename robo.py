@@ -17,6 +17,9 @@ o robô reaproveita a sessão até o portal expirar.
 import importlib
 import os
 import sys
+import queue
+import threading
+import time
 from datetime import datetime
 from pathlib import Path
 
@@ -31,6 +34,39 @@ SAIDAS = BASE / "saidas"
 TAREFAS = BASE / "tarefas"
 
 load_dotenv(BASE / ".env")
+
+
+_LINHAS = queue.Queue()
+_leitor = None
+
+
+def _iniciar_leitor():
+    """Um único leitor do teclado para o programa todo (evita disputa entre esperas de ENTER)."""
+    global _leitor
+    if _leitor is None:
+        def ler():
+            while True:
+                try:
+                    _LINHAS.put(input())
+                except EOFError:
+                    return
+        _leitor = threading.Thread(target=ler, daemon=True)
+        _leitor.start()
+
+
+def limpar_teclado():
+    _iniciar_leitor()
+    while not _LINHAS.empty():
+        _LINHAS.get_nowait()
+
+
+def ler_linha(timeout=None):
+    """Próxima linha digitada (ou None se passar o tempo)."""
+    _iniciar_leitor()
+    try:
+        return _LINHAS.get(timeout=timeout)
+    except queue.Empty:
+        return None
 
 
 def carregar_config():
@@ -59,15 +95,20 @@ def abrir_navegador(pw, chave):
 
 
 def esta_logado(page, cfg, espera_ms=5000):
-    """Confere se a sessão está ativa usando o seletor 'logado_se' do seguradoras.yaml."""
-    seletor = cfg.get("logado_se")
-    if not seletor:
+    """Confere se a sessão está ativa: pelo seletor 'logado_se' e/ou pelo trecho de endereço 'logado_url'."""
+    seletor, trecho = cfg.get("logado_se"), cfg.get("logado_url")
+    if not (seletor or trecho):
         return None  # não configurado: não dá para saber sozinho
-    try:
-        page.wait_for_selector(seletor, timeout=espera_ms)
-        return True
-    except PWTimeout:
-        return False
+    fim = time.time() + espera_ms / 1000
+    while True:
+        url = page.url.lower()
+        ok_url = (not trecho) or (trecho.lower() in url and not any(p in url for p in ("login", "/auth", "sso")))
+        ok_sel = (not seletor) or page.locator(seletor).first.is_visible()
+        if ok_url and ok_sel:
+            return True
+        if time.time() >= fim:
+            return False
+        page.wait_for_timeout(500)
 
 
 def preencher_credenciais(page, chave, cfg):
@@ -100,13 +141,18 @@ def garantir_login(page, chave, cfg):
     preencher_credenciais(page, chave, cfg)
     print(f"\n>>> Termine o login da {cfg['nome']} na janela do navegador (token, SMS, captcha...).")
 
-    if cfg.get("logado_se"):
-        print("    Vou detectar sozinho quando entrar (espero até 5 minutos)...")
-        if esta_logado(page, cfg, espera_ms=5 * 60 * 1000):
-            print("  Login detectado.")
+    limpar_teclado()
+    automatico = bool(cfg.get("logado_se") or cfg.get("logado_url"))
+    print("    " + ("Vou detectar sozinho quando entrar, ou aperte ENTER aqui quando estiver dentro."
+                    if automatico else "Quando estiver dentro do portal, aperte ENTER aqui."))
+    fim = time.time() + 10 * 60
+    while time.time() < fim:
+        if ler_linha(timeout=0.01) is not None or (automatico and esta_logado(page, cfg, espera_ms=0)):
+            print("  Login confirmado.")
+            page.wait_for_timeout(2000)
             return
-        raise SystemExit("  Login não detectado a tempo. Rode de novo.")
-    input("    Quando estiver dentro do portal, aperte ENTER aqui... ")
+        page.wait_for_timeout(1000)
+    raise SystemExit("  Login não concluído em 10 minutos. Rode de novo.")
 
 
 def cmd_listar(config):
@@ -217,8 +263,9 @@ def cmd_mapear(chave, cfg):
         garantir_login(page, chave, cfg)
         n = 1
         while True:
-            resp = input("\n>>> Navegue até a tela com a lista (parcelas, renovações ou sinistros) e aperte ENTER.\n"
-                         "    Digite S e ENTER para sair: ").strip().lower()
+            print("\n>>> Navegue até a tela com a lista (parcelas, renovações ou sinistros) e aperte ENTER.\n"
+                  "    Digite S e ENTER para sair: ", end="", flush=True)
+            resp = (ler_linha() or "").strip().lower()
             if resp == "s":
                 break
             page = nav.pages[-1]  # usa a aba mais recente (portais costumam abrir abas novas)

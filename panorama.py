@@ -19,16 +19,16 @@ CATEGORIAS = {
 }
 
 CAMPOS = {
-    "parcelas": ["cliente", "apolice", "parcela", "vencimento", "valor", "situacao"],
+    "parcelas": ["cliente", "apolice", "ramo", "parcela", "vencimento", "valor", "situacao"],
     "renovacoes": ["cliente", "apolice", "ramo", "fim_vigencia", "premio", "situacao"],
-    "sinistros": ["cliente", "apolice", "sinistro", "data_aviso", "valor", "situacao"],
+    "sinistros": ["cliente", "apolice", "sinistro", "ramo", "data_aviso", "etapa", "valor", "situacao"],
 }
 
 ROTULOS = {
     "cliente": "Cliente", "apolice": "Apólice", "parcela": "Parcela", "vencimento": "Vencimento",
     "valor": "Valor", "situacao": "Situação", "ramo": "Ramo", "fim_vigencia": "Fim vigência",
     "premio": "Prêmio", "sinistro": "Sinistro", "data_aviso": "Data aviso",
-    "seguradora": "Seguradora", "status": "Status", "dias": "Dias",
+    "etapa": "Etapa", "seguradora": "Seguradora", "status": "Status", "dias": "Dias",
 }
 
 
@@ -154,6 +154,101 @@ def ler_tabela_tela(page, cfg_cat):
     return cabecalho or [], todas
 
 
+# ---- tabelas feitas de blocos <div> (sem <table>), achadas pelos nomes das colunas
+
+JS_TABELA_DIV = """(rotulos) => {
+  const norm = s => (s || '').normalize('NFKD').replace(/[\\u0300-\\u036f]/g, '')
+                    .toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+  const quer = rotulos.map(norm);
+  const visivel = e => { const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0; };
+  let cab = null;
+  for (const e of document.querySelectorAll('body *')) {
+    if (e.childElementCount < quer.length) continue;
+    const textos = [...e.children].map(c => norm(c.innerText));
+    if (quer.every(q => textos.includes(q)) && visivel(e)) { cab = e; break; }
+  }
+  if (!cab) return null;
+  const cels = [...cab.children];
+  const n = cels.length;
+  const esq = cels.map(c => c.getBoundingClientRect().left);
+  const topoCab = cab.getBoundingClientRect().top;
+  let linhas = [];
+  for (const e of document.querySelectorAll('body *')) {
+    if (e === cab || e.childElementCount !== n || cab.contains(e) || e.contains(cab) || !visivel(e)) continue;
+    if (e.getBoundingClientRect().top <= topoCab) continue;
+    let alinhadas = 0;
+    [...e.children].forEach((c, i) => { if (Math.abs(c.getBoundingClientRect().left - esq[i]) < 6) alinhadas++; });
+    if (alinhadas >= n - 1) linhas.push(e);
+  }
+  linhas = linhas.filter(l => !linhas.some(o => o !== l && o.contains(l)));
+  linhas.sort((a, b) => a.getBoundingClientRect().top - b.getBoundingClientRect().top);
+  return {cab: cels.map(c => c.innerText.trim()),
+          linhas: linhas.map(l => [...l.children].map(c => c.innerText.trim()))};
+}"""
+
+
+def _rotulos_cabecalho(cfg_cat):
+    if cfg_cat.get("cabecalho"):
+        return cfg_cat["cabecalho"]
+    return [v["coluna"] if isinstance(v, dict) else v for v in (cfg_cat.get("colunas") or {}).values()]
+
+
+def aguardar_resultado(page, cfg_cat, espera_s=60):
+    """Espera aparecer a tabela ou a mensagem de 'nenhum resultado'. Devolve 'ok' ou 'vazio'."""
+    rotulos = _rotulos_cabecalho(cfg_cat)
+    for _ in range(espera_s):
+        if cfg_cat.get("cabecalho"):
+            r = page.evaluate(JS_TABELA_DIV, rotulos)
+            if r and r["linhas"]:
+                return "ok"
+        elif cfg_cat.get("tabela"):
+            if page.locator(cfg_cat["tabela"]).first.is_visible():
+                return "ok"
+        else:
+            return "ok"
+        vazio = cfg_cat.get("vazio_se")
+        if vazio and page.locator(vazio).first.is_visible():
+            return "vazio"
+        page.wait_for_timeout(1000)
+    raise RuntimeError("Nem a tabela nem a mensagem de 'nenhum resultado' apareceram em 60s.")
+
+
+def _botao_desativado(loc):
+    return loc.evaluate("""el => { const b = el.closest('button,[role=button],a') || el;
+        return !!(b.disabled || b.getAttribute('aria-disabled') === 'true' || /disabled/i.test(b.className)); }""")
+
+
+def ler_tabela_div(page, cfg_cat):
+    rotulos = _rotulos_cabecalho(cfg_cat)
+    r = page.evaluate(JS_TABELA_DIV, rotulos)
+    if not r:
+        raise RuntimeError(f"Não achei a tabela com as colunas {rotulos}.")
+    cabecalho, todas, pagina = r["cab"], list(r["linhas"]), r["linhas"]
+    prox = cfg_cat.get("proxima_pagina")
+    for _ in range(int(cfg_cat.get("max_paginas", 50)) - 1):
+        if not prox:
+            break
+        botao = page.locator(prox).first
+        if botao.count() == 0 or not botao.is_visible() or _botao_desativado(botao):
+            break
+        try:
+            botao.click(timeout=5000)
+        except Exception:
+            break
+        nova = None
+        for _ in range(15):  # espera a página mudar
+            page.wait_for_timeout(1000)
+            r = page.evaluate(JS_TABELA_DIV, rotulos)
+            if r and r["linhas"] and r["linhas"] != pagina:
+                nova = r["linhas"]
+                break
+        if not nova:
+            break  # não mudou: era a última página
+        todas += nova
+        pagina = nova
+    return cabecalho, todas
+
+
 def ler_arquivo(caminho, cfg_cat):
     ext = caminho.suffix.lower()
     if ext in (".xlsx", ".xlsm"):
@@ -172,7 +267,7 @@ def ler_arquivo(caminho, cfg_cat):
         raise RuntimeError(f"Formato de arquivo não suportado: {ext} (use Excel .xlsx ou CSV)")
 
     # o cabeçalho é a primeira linha que contém as colunas configuradas
-    esperadas = [_norm(c) for c in (cfg_cat.get("colunas") or {}).values()]
+    esperadas = [_norm(c) for c in _rotulos_cabecalho({"colunas": cfg_cat.get("colunas")})]
     for i, l in enumerate(linhas):
         celulas = [_norm(c) for c in l]
         if esperadas and sum(any(e and e in c for c in celulas) for e in esperadas) >= min(2, len(esperadas)):
@@ -182,11 +277,22 @@ def ler_arquivo(caminho, cfg_cat):
 
 # ---------------------------------------------------------------- normalização
 
+def _celula(linha, i, n_linha):
+    """Valor da célula; em células de várias linhas (ex.: 'Produto' + nº da apólice), pega a linha pedida."""
+    v = linha[i] if i < len(linha) else None
+    if isinstance(v, str):
+        partes = [x.strip() for x in v.splitlines() if x.strip()]
+        return partes[n_linha - 1] if len(partes) >= n_linha else None
+    return v if n_linha == 1 else None
+
+
 def normalizar(cat, cabecalho, linhas, cfg_cat):
     mapa = cfg_cat.get("colunas") or {}
     cab = [_norm(c) for c in cabecalho]
-    idx = {}
-    for campo, nome_portal in mapa.items():
+    idx, linha_de = {}, {}
+    for campo, spec in mapa.items():
+        nome_portal = spec["coluna"] if isinstance(spec, dict) else spec
+        linha_de[campo] = int(spec.get("linha", 1)) if isinstance(spec, dict) else 1
         alvo = _norm(nome_portal)
         pos = next((i for i, c in enumerate(cab) if c == alvo), None)
         if pos is None:
@@ -199,14 +305,14 @@ def normalizar(cat, cabecalho, linhas, cfg_cat):
     for l in linhas:
         if not any(str(c or "").strip() for c in l):
             continue
-        r = {campo: (l[i] if i < len(l) else None) for campo, i in idx.items()}
+        r = {campo: _celula(l, i, linha_de[campo]) for campo, i in idx.items()}
         for campo in ("vencimento", "fim_vigencia", "data_aviso"):
             if campo in r:
                 r[campo] = para_data(r[campo])
         for campo in ("valor", "premio"):
             if campo in r:
                 r[campo] = para_valor(r[campo])
-        for campo in ("cliente", "apolice", "parcela", "ramo", "sinistro", "situacao"):
+        for campo in ("cliente", "apolice", "parcela", "ramo", "sinistro", "etapa", "situacao"):
             if campo in r and r[campo] is not None:
                 r[campo] = str(r[campo]).strip()
         registros.append(r)
@@ -255,12 +361,20 @@ def coletar(page, cfg, pasta):
         print(f"    - {CATEGORIAS[cat]}...", end=" ", flush=True)
         try:
             arquivo = executar_passos(page, cfg_cat.get("passos"), pasta, cat)
+            if not arquivo and aguardar_resultado(page, cfg_cat) == "vazio":
+                resultado[cat] = {"registros": []}
+                print("nenhum (a tela informou que não há resultados)")
+                continue
+            if not arquivo and cfg_cat.get("baixar"):
+                arquivo = executar_passos(page, [{"baixar": cfg_cat["baixar"]}], pasta, cat)
             if arquivo:
                 cab, linhas = ler_arquivo(arquivo, cfg_cat)
+            elif cfg_cat.get("cabecalho"):
+                cab, linhas = ler_tabela_div(page, cfg_cat)
             elif cfg_cat.get("tabela"):
                 cab, linhas = ler_tabela_tela(page, cfg_cat)
             else:
-                raise RuntimeError("configure 'tabela' ou um passo 'baixar'")
+                raise RuntimeError("configure 'cabecalho', 'tabela' ou 'baixar'")
             regs = normalizar(cat, cab, linhas, cfg_cat)
             resultado[cat] = {"registros": regs}
             print(f"{len(regs)} encontrados")
