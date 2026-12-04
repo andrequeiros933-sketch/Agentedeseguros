@@ -140,11 +140,24 @@ def preencher_credenciais(page, chave, cfg):
     if not (usuario and senha):
         print(f"  Sem senha guardada da {cfg['nome']}. Para guardar: python robo.py senha {chave}")
         return False
+    def escrever(seletor, texto):
+        campo = page.locator(seletor).first
+        campo.wait_for(state="visible", timeout=15000)
+        if campos.get("digitar"):  # tecla por tecla (campos que escondem/mascaram por script)
+            campo.click()
+            campo.press("ControlOrMeta+a")
+            campo.press("Backspace")
+            campo.press_sequentially(texto, delay=70)
+        else:
+            campo.fill(texto)
+
     try:
-        page.locator(campos["usuario"]).first.fill(usuario, timeout=15000)
+        if campos.get("abrir"):  # botão que mostra o formulário de login
+            page.locator(campos["abrir"]).first.click(timeout=15000)
+        escrever(campos["usuario"], usuario)
         if campos.get("avancar"):  # login em duas etapas: usuário -> avançar -> senha
             page.locator(campos["avancar"]).first.click(timeout=10000)
-        page.locator(campos["senha"]).first.fill(senha, timeout=15000)
+        escrever(campos["senha"], senha)
         if campos.get("botao"):
             page.locator(campos["botao"]).first.click(timeout=10000)
         print("  Usuário e senha preenchidos automaticamente.")
@@ -170,14 +183,21 @@ def cmd_senha(chave, cfg):
 
 def garantir_login(page, chave, cfg):
     """Vai ao portal; se a sessão caiu, tenta login automático e espera você concluir (token/SMS)."""
+    if cfg.get("url_sessao"):  # tenta entrar direto numa página interna: se a sessão vale, nem passa pelo login
+        page.goto(cfg["url_sessao"], wait_until="domcontentloaded")
+        if esta_logado(page, cfg, espera_ms=8000):
+            print(f"  Sessão da {cfg['nome']} ainda ativa.")
+            return
     page.goto(cfg["url_login"], wait_until="domcontentloaded")
-    situacao = esta_logado(page, cfg)
-    if situacao:
+    if esta_logado(page, cfg):
         print(f"  Sessão da {cfg['nome']} ainda ativa.")
         return
 
-    preencher_credenciais(page, chave, cfg)
-    print(f"\n>>> AGUARDANDO LOGIN: termine o login da {cfg['nome']} na janela do Chrome (token, SMS, captcha...).", flush=True)
+    if preencher_credenciais(page, chave, cfg):
+        print(f"\n>>> AGUARDANDO LOGIN: usuário e senha enviados. Se a {cfg['nome']} pedir token/código ou captcha,"
+              " resolva na janela do Chrome.", flush=True)
+    else:
+        print(f"\n>>> AGUARDANDO LOGIN: faça o login da {cfg['nome']} na janela do Chrome (usuário, senha, token...).", flush=True)
 
     limpar_teclado()
     automatico = bool(cfg.get("logado_se") or cfg.get("logado_url"))

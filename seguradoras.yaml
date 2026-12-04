@@ -6,7 +6,10 @@
 #   logado_se    -> (opcional) seletor CSS de algo que só aparece DEPOIS de logado
 #                   (ex.: botão "Sair", nome do corretor). Com ele, o robô detecta o login sozinho.
 #                   Sem ele, o robô pede para você apertar ENTER.
-#   campos_login -> (opcional) seletores dos campos, para preencher usuário/senha do arquivo .env.
+#   url_sessao   -> (opcional) página interna para testar se a sessão ainda vale, antes de ir ao login
+#   campos_login -> (opcional) seletores dos campos, para o robô digitar usuário/senha guardados
+#                   (python robo.py senha <seguradora>). Extras: abrir (botão que mostra o formulário),
+#                   avancar (login em 2 etapas), digitar: true (tecla por tecla, para campos mascarados).
 #                   Descubra com: python robo.py gravar <seguradora>
 #
 # ---------------------------------------------------------------------------------------------
@@ -70,11 +73,17 @@ seguradoras:
     nome: Porto Seguro
     url_login: https://corretor.portoseguro.com.br/
     logado_url: /novocol            # o portal novo do corretor fica em .../novocol/...
+    url_sessao: https://corretor.portoseguro.com.br/novocol/financialmanagement
     logado_se:
+    # Login mapeado em 04/12/2026: formulário escondido até clicar em "ACESSAR O CORRETOR ONLINE";
+    # senha é campo de texto mascarado por script (por isso "digitar": tecla por tecla);
+    # botão Entrar tem reCAPTCHA invisível: se aparecer desafio, o robô espera você resolver.
     campos_login:
-      usuario:
-      senha:
-      botao:
+      abrir: '[name="entrar"]:visible'
+      usuario: '#logonPrincipal'
+      senha: '#loginForm input[name="password"]'
+      botao: '#inputLogin'
+      digitar: true
     # Mapeado em 04/12/2026. As tabelas da Porto são blocos <div> (sem <table>):
     # o robô acha a tabela pelos nomes das colunas ("cabecalho").
     panorama:
